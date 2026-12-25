@@ -1,0 +1,84 @@
+name: Release
+
+# "v" ile başlayan bir etiket gönderildiğinde (örn. v1.3.2) çalışır:
+# APK ve AAB'yi derler, senin anahtarınla imzalar ve GitHub sürümü olarak yayınlar.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kaynağı al
+        uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: SDK 36 + build-tools
+        run: |
+          yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null || true
+
+      - name: İmza bilgilerini secret'lardan oluştur
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > armageddon-yukleme.jks
+          {
+            echo "storeFile=armageddon-yukleme.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+
+      - name: Sürüm adını al (v'siz)
+        id: ver
+        run: echo "v=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Derle ve imzala
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease bundleRelease \
+            -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
+
+      - name: İmzayı doğrula (sertifika sabit kalmalı)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "${BT}apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -i "SHA-256"
+
+      - name: Dosyaları adlandır
+        run: |
+          V="${{ steps.ver.outputs.v }}"
+          cp app/build/outputs/apk/release/app-release.apk "Armageddon-Play-${V}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "Armageddon-Play-${V}.aab"
+
+      - name: Sürüm notunu üret
+        run: python3 .github/release-notes.py "${{ steps.ver.outputs.v }}" > RELEASE_NOTES.md
+
+      - name: İmza dosyalarını temizle
+        if: always()
+        run: rm -f armageddon-yukleme.jks keystore.properties
+
+      - name: GitHub sürümünü yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.v }}"
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Armageddon Play ${V}" \
+            --notes-file RELEASE_NOTES.md \
+            "Armageddon-Play-${V}.apk" "Armageddon-Play-${V}.aab"

@@ -1,0 +1,57 @@
+package com.lagradost.cloudstream3.extractors
+
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.utils.ExtractorApi
+import com.lagradost.cloudstream3.utils.ExtractorLink
+
+class YoutubeShortLinkExtractor : YoutubeExtractor() {
+    override val mainUrl = "https://youtu.be"
+}
+
+class YoutubeMobileExtractor : YoutubeExtractor() {
+    override val mainUrl = "https://m.youtube.com"
+}
+
+class YoutubeNoCookieExtractor : YoutubeExtractor() {
+    override val mainUrl = "https://www.youtube-nocookie.com"
+}
+
+open class YoutubeExtractor : ExtractorApi() {
+
+    override val mainUrl = "https://www.youtube.com"
+    override val name = "YouTube"
+    override val requiresReferer = false
+
+    override suspend fun getUrl(
+        url: String,
+        referer: String?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ) {
+        // Armageddon Play: YouTube çözücüsü (NewPipeExtractor) eklenmedi; bu bağlantılar atlanır.
+    }
+
+    // ---------------- HELPERS ----------------
+
+    private fun extractYouTubeId(url: String): String {
+        val regex = Regex(
+            "(?:youtu\\.be/|youtube(?:-nocookie)?\\.com/(?:.*v=|v/|u/\\w/|embed/|shorts/|live/))([\\w-]{11})"
+        )
+        return regex.find(url)?.groupValues?.get(1)
+            ?: throw IllegalArgumentException("Invalid YouTube URL: $url")
+    }
+
+    private fun normalizeCodec(codec: String?): String {
+        if (codec.isNullOrBlank()) return ""
+
+        val c = codec.lowercase()
+
+        return when {
+            c.startsWith("av01") -> "AV1"
+            c.startsWith("vp9") -> "VP9"
+            c.startsWith("avc1") || c.startsWith("h264") -> "H264"
+            c.startsWith("hev1") || c.startsWith("hvc1") || c.startsWith("hevc") -> "H265"
+            else -> codec.substringBefore('.').uppercase()
+        }
+    }
+}

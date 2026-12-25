@@ -1,0 +1,198 @@
+[
+{
+"v": "1.3.2",
+"tr": {
+"a": [
+"Oynatıcıda Türkçe sesi/dublajı otomatik seçme; birden çok ses varsa Türkçesi, yoksa Türkçe altyazı kendiliğinden gelir (Ayarlar’dan kapatılabilir)",
+"Ses ve altyazı listesinde Türkçe parçada “Dublaj” / “Türkçe” etiketi",
+"Kaynak listesinde dublaj ile altyazı artık ayrı rozetlerle gösteriliyor"
+],
+"c": [],
+"f": [
+"Oynatıcıdan çıkınca ekranın yatay konumda takılı kalması giderildi",
+"Türkçe modda İngilizce görünen bazı başlık ve türler artık Türkçe (ör. “Arka Sokaklar”, “Aksiyon & Macera”)"
+]
+},
+"en": {
+"a": [
+"Auto-select the Turkish dub/audio in the player; when a video has several audio tracks the Turkish one (or Turkish subtitles) is chosen on its own (can be turned off in Settings)",
+"“Dubbed” / “Turkish” tag on the Turkish track in the audio and subtitle lists",
+"Dubbed and subtitled sources are now shown with separate badges"
+],
+"c": [],
+"f": [
+"Fixed the screen staying stuck in landscape after leaving the player",
+"In Turkish, some titles and genres that showed in English are now Turkish"
+]
+}
+},
+{
+"v": "1.3.1",
+"tr": {
+"a": [
+"Kişi profilleri: açılışta “Kim izliyor?”, en çok 6 profil",
+"Kaldığın yer, izlendi işaretleri, Listem, favoriler ve ses ile altyazı seçimi kişiye özel",
+"12 hazır simge, linkle ya da galeriden kendi resmin, hareketli GIF",
+"Profile linkle ya da galeriden arka plan resmi",
+"Profile 4 haneli şifre",
+"İsteyen profil ortak eklentiler yerine kendi eklenti listesini kullanır",
+"Film ve Dizi içinde Canlı TV sekmesi: eklentilerin kanalları, kategoriler, favoriler",
+"Kanala basınca hemen açılır, açılmazsa sıradaki kaynağı dener; yukarı ve aşağı tuşlarıyla kanal değişir",
+"Tarayıcı sayfasından profil resmi gönderme"
+],
+"c": [
+"Kitaplığım ile Film ve Dizi artık bölüm: logonun altındaki addan, TV'de sol menüden geçilir",
+"Telefonda Canlı TV sekmesi varken arama yukarıdaki büyütece taşındı",
+"Senkron ve yedek bütün profilleri kapsar",
+"Eski kayıtların ilk profile geçti"
+],
+"f": [
+"Eklentiden gelen canlı kanal açılmayınca başka kaynak denenmemesi"
+]
+},
+"en": {
+"a": [
+"Profiles for each person: “Who's watching?” at start, up to 6 profiles",
+"Where you left off, watched marks, My list, favorites, audio and subtitle choices are kept per person",
+"12 ready pictures, your own by link or from the gallery, moving GIFs",
+"A background picture for the profile, by link or from the gallery",
+"A 4-digit PIN for a profile",
+"A profile can use its own add-on list instead of the shared one",
+"A Live TV tab in Films and Series: channels from your add-ons, categories, favorites",
+"Channels open right away and try the next source if one fails; change channel with up and down",
+"Send a profile picture from the browser page"
+],
+"c": [
+"My library and Films and Series are now sections: switch from the name under the logo, or the left menu on TV",
+"On phones, search moved to the magnifier at the top when there is a Live TV tab",
+"Sync and backup cover all profiles",
+"Your existing records moved to the first profile"
+],
+"f": [
+"Live channels from add-ons not trying another source when one fails"
+]
+}
+},
+{
+"v": "1.3.0",
+"tr": {
+"a": [
+"Açılışta seçme ekranı: Kitaplığım ya da Film ve Dizi",
+"Profillere 4 haneli kilit",
+"VLC'de açma ve varsayılan oynatıcı seçimi",
+"Sonraki bölüm, girişi atla ve oynatırken kaynak değiştirme",
+"Açılmayan kaynakta sıradakini kendisi dener",
+"Basılı tutunca 2x hız, iki parmakla yakınlaştırma, A-B tekrar, ekran görüntüsü, video bilgisi",
+"Ekran kapalıyken videonun sesi sürebilir",
+"İnternetten altyazı arama, seçilen altyazıyı hatırlama",
+"Telefon ile TV arasında kaldığın yer, Listem ve kaynak eşitleme",
+"Tarayıcıdan kaynak ekleme, karekodla açılır",
+"Kaynakları denetleme, kapatma ve yenileme",
+"Yedek alma ve geri yükleme",
+"Uygulama içinden güncelleme"
+],
+"c": [
+"Üstteki ikili düğme yerine sağ üstte profil simgesi",
+"Normal profilin adı Kitaplığım oldu",
+"İlk açılış soruları yenilendi",
+"Dizide seçtiğin ses, altyazı ve hız sonraki bölümde de kalır"
+],
+"f": [
+"Türkçe altyazılı kaynakların etiketi",
+"Kaydırınca saatin altına giren yazılar"
+]
+},
+"en": {
+"a": [
+"A start screen to choose My library or Films and Series",
+"A 4-digit lock for profiles",
+"Open in VLC and a default player choice",
+"Next episode, skip intro and changing the source while watching",
+"Tries the next source by itself when one doesn't open",
+"Hold for 2x speed, pinch to zoom, A-B repeat, screenshots, video details",
+"Video sound can go on with the screen off",
+"Subtitle search on the internet, remembers the subtitle you picked",
+"Sync of where you left off, My list and sources between phone and TV",
+"Add sources from a browser, opened with a QR code",
+"Check, turn off and refresh sources",
+"Backup and restore",
+"Updates from inside the app"
+],
+"c": [
+"A profile button at the top right instead of the two-way switch",
+"The Normal profile is now called My library",
+"New first-start questions",
+"The audio, subtitle and speed you pick stay for the next episode"
+],
+"f": [
+"The label of sources with Turkish subtitles",
+"Text sliding under the clock while scrolling"
+]
+}
+},
+{
+"v": "1.2.0",
+"tr": {
+"a": [
+"Film ve Dizi profili: Ana Sayfa, Filmler, Diziler, Listem, Ara",
+"Kaynaklar en iyiden sıralanır; 4K, 1080p ve Türkçe ses süzgeci",
+"Koleksiyon ve rozet adresleri"
+],
+"c": [
+"İzleme geçmişleri ayrıldı",
+"Türkçe açıklama veren eklenti öne geçer"
+],
+"f": []
+},
+"en": {
+"a": [
+"Films and Series profile: Home, Films, Series, My list, Search",
+"Sources sorted best first; 4K, 1080p and Turkish audio filters",
+"Collection and badge addresses"
+],
+"c": [
+"Separate watch histories",
+"Add-ons with Turkish descriptions come first"
+],
+"f": []
+}
+},
+{
+"v": "1.1.0",
+"tr": {
+"a": [
+"Nuvio ve CloudStream desteği"
+],
+"c": [],
+"f": [
+"TV'de oynatıcıdan çıkmak için iki kez geri basmak gerekmesi"
+]
+},
+"en": {
+"a": [
+"Nuvio and CloudStream support"
+],
+"c": [],
+"f": [
+"Having to press Back twice to leave the player on TV"
+]
+}
+},
+{
+"v": "1.0.0",
+"tr": {
+"a": [
+"Video ve müzik oynatıcı, canlı TV, Stremio eklentileri, bilgisayardan izleme, telefondan TV'de oynatma"
+],
+"c": [],
+"f": []
+},
+"en": {
+"a": [
+"Video and music player, live TV, Stremio add-ons, watching from a computer, playing on TV from the phone"
+],
+"c": [],
+"f": []
+}
+}
+]
