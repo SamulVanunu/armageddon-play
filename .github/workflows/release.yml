@@ -6,6 +6,11 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Sürüm (v'siz, örn. 1.3.2)"
+        required: true
 
 permissions:
   contents: write
@@ -47,7 +52,12 @@ jobs:
 
       - name: Sürüm adını al (v'siz)
         id: ver
-        run: echo "v=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "v=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "v=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Derle ve imzala
         run: |
@@ -78,7 +88,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ steps.ver.outputs.v }}"
-          gh release create "${GITHUB_REF_NAME}" \
+          # Etiket yoksa (elle tetikleme) bu commit'te oluşturulur; etiketle tetiklendiyse zaten vardır.
+          gh release create "v${V}" \
+            --target "${GITHUB_SHA}" \
             --title "Armageddon Play ${V}" \
             --notes-file RELEASE_NOTES.md \
             "Armageddon-Play-${V}.apk" "Armageddon-Play-${V}.aab"
