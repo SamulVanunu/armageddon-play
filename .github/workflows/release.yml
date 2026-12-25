@@ -20,20 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Kaynağı al
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: SDK 36 + build-tools
-        run: |
-          yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null || true
+      # Android SDK, ubuntu-latest runner'da hazır gelir; eksik platformu Gradle kendisi indirir.
 
       - name: İmza bilgilerini secret'lardan oluştur
         env:
@@ -43,6 +38,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_B64" | base64 -d > armageddon-yukleme.jks
+          if [ ! -s armageddon-yukleme.jks ]; then echo "HATA: KEYSTORE_B64 secret'ı boş ya da geçersiz base64"; exit 1; fi
           {
             echo "storeFile=armageddon-yukleme.jks"
             echo "storePassword=$STORE_PASSWORD"
