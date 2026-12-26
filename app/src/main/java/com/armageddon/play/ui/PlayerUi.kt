@@ -250,7 +250,9 @@ fun PlayerControls(vm: Vm, e: Engine, a: Activity?, onRotate: () -> Unit, start:
                 TextBtn(stringResource(R.string.close), { vm.back() })
             }
         }
-        if (e.ended && !e.error && panel == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) { MainBtn(stringResource(R.string.watch_again), { e.seek(0) }, Modifier.firstFocus(), icon = I.Replay) }
+        // Film bitince denetimler yerine koyu zeminde yalnız bunlar durur.
+        if (e.ended && !e.error && panel == null) Box(Modifier.fillMaxSize().background(Color(0xE605080F)).pointerInput(Unit) { detectTapGestures { } }) { if (!tv) Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(6.dp)) { Ic(I.ArrowBack, stringResource(R.string.back), { vm.back() }, Color.White) } }
+        if (e.ended && !e.error && panel == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) { MainBtn(stringResource(R.string.watch_again), { e.seek(0) }, Modifier.firstFocus(), icon = I.Replay); NextIdeas(vm) }
         panel?.let { p -> Side(vm, e, i, p, { panel = it }) { panel = null; poke++ } }
     }
 }
@@ -307,7 +309,7 @@ private fun BoxScope.Side(vm: Vm, e: Engine, i: Item, p: Panel, onPanel: (Panel)
             Panel.SUBFILE -> PickSubFile(vm) { f -> vm.work({ vm.app.submem.put(i.key, Sub(f.name, ""), f.readBytes()) }) { e.addSub(it); vm.app.say(R.string.sub_added) }; onClose() }
             Panel.INTRO -> IntroPanel(vm, e, i)
             Panel.INFO -> InfoPanel(e)
-            Panel.AUDIO -> { val dub = stringResource(R.string.dub); e.audio.forEachIndexed { n, t -> Pick(t.name, t.id == e.audioId, { e.pickAudio(t.id) }, if (n == 0) Modifier.firstFocus() else Modifier, tag = if (t.tr) dub else null) }; Delay(R.string.audio_delay, e.audioDelay) { e.delayAudio(it) } }
+            Panel.AUDIO -> { val w = vm.prefs.value.speech(vm.app.lang); val l = remember(e.audio) { e.audio.sortedBy { rank(it, w) } }; l.forEachIndexed { n, t -> Pick(trackName(t, true, vm.app.lang), t.id == e.audioId, { e.pickAudio(t.id) }, if (n == 0) Modifier.firstFocus() else Modifier) }; Delay(R.string.audio_delay, e.audioDelay) { e.delayAudio(it) } }
             Panel.SPEED -> listOf(.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { r -> Pick(if (r == 1f) stringResource(R.string.normal) else "${r}x", e.rate == r, { e.speed(r); onClose() }, if (e.rate == r) Modifier.firstFocus() else Modifier) }
             Panel.FIT -> listOf(Fit.FIT to R.string.fit, Fit.FILL to R.string.fill, Fit.STRETCH to R.string.stretch, Fit.R16_9 to 0, Fit.R4_3 to 0).forEach { (f, n) -> Pick(if (n != 0) stringResource(n) else if (f == Fit.R16_9) "16:9" else "4:3", e.fit == f, { e.scale(f); onClose() }, if (e.fit == f) Modifier.firstFocus() else Modifier) }
             Panel.SLEEP -> SleepRows(vm, onClose)
@@ -354,6 +356,16 @@ private fun Delay(label: Int, v: Long, set: (Long) -> Unit) = Row(Modifier.fillM
     TextBtn("−", { set(v - 250) }); Text("%.2f sn".format(v / 1000.0).let { if (LocalConfiguration.current.locales[0].language == "tr") it else it.replace("sn", "s") }, color = Color.White, fontSize = 15.sp); TextBtn("+", { set(v + 250) })
 }
 
+/** Parçanın ekrandaki adı. Dosyada dil yazmıyorsa bu açıkça söylenir, "Parça 1" denmez. */
+@Composable
+fun trackName(t: com.armageddon.play.play.Trk, audio: Boolean, app: String): String {
+    val l = t.lang?.let { Langs.name(it, app) }?.let { if (t.guess) stringResource(R.string.lang_guess, it) else it }
+    if (l == null && t.name.isEmpty()) return stringResource(if (audio) R.string.audio_n else R.string.text_n, t.no) + " • " + stringResource(if (t.picture) R.string.sub_picture else R.string.lang_unknown)
+    return listOfNotNull(l, t.name.takeIf { n -> n.isNotEmpty() && foldText(n) != l?.let(::foldText) }).joinToString(" • ")
+}
+/** Seçilen diller başta, dili yazmayanlar sonda. */
+private fun rank(t: com.armageddon.play.play.Trk, want: List<String>) = want.indexOf(t.lang).let { if (it >= 0) it else if (t.lang != null) want.size else want.size + 1 }
+
 @Composable
 private fun SubPanel(vm: Vm, e: Engine, i: Item, onPanel: (Panel) -> Unit, onClose: () -> Unit) {
     val s by vm.prefs.state.collectAsState()
@@ -365,11 +377,20 @@ private fun SubPanel(vm: Vm, e: Engine, i: Item, onPanel: (Panel) -> Unit, onClo
         }) { e.addSub(it); onClose() }
     }
     Pick(stringResource(R.string.off), e.textId < 0, { e.pickText(-1) }, Modifier.firstFocus())
+    // Dili yazmayan parça varsa içine bakılır; bölüm açıkken gelir.
+    LaunchedEffect(e.texts.size) { e.peek() }
+    val lang = vm.app.lang; val want = remember(s.text1, s.text2, lang) { s.reading(lang).ifEmpty { listOf(lang) } }
+    val inside = remember(e.texts, want) { e.texts.sortedBy { rank(it, want) } }; val extra = remember(e.extraSubs, want) { e.extraSubs.sortedBy { x -> val c = Langs.code(x.lang); want.indexOf(c).let { if (it >= 0) it else if (c == "en") want.size else if (c != null) want.size + 1 else want.size + 2 } } }
+    @Composable fun row(t: com.armageddon.play.play.Trk) = Pick(trackName(t, false, lang), t.id == e.textId, { e.pickText(t.id) })
+    @Composable fun row(x: Sub) = Pick(Langs.code(x.lang)?.let { Langs.name(it, lang) } ?: stringResource(R.string.lang_unknown), false, { e.addSub(x, true); onClose() }, sub = x.name)
+    val mine = inside.filter { it.lang in want }; val theirs = extra.filter { Langs.code(it.lang) in want }.take(6)
+    mine.forEach { row(it) }; theirs.forEach { row(it) }
     SheetRow(I.Search, stringResource(R.string.find_subs), { onPanel(Panel.FIND) }, color = Color.White)
     SheetRow(I.FileOpen, stringResource(R.string.sub_from_file), { if (tv) onPanel(Panel.SUBFILE) else runCatching { pick.launch(arrayOf("*/*")) }.onFailure { vm.app.say(R.string.no_picker) } }, color = Color.White)
-    val trTag = stringResource(R.string.turkish); e.texts.forEach { t -> Pick(t.name, t.id == e.textId, { e.pickText(t.id) }, tag = if (t.tr) trTag else null) }
-    val extra = remember(e.extraSubs) { val l = vm.app.lang; e.extraSubs.sortedWith(compareByDescending<Sub> { Engine.sameLang(it.lang ?: "", l) }.thenByDescending { Engine.sameLang(it.lang ?: "", "en") }.thenBy { it.lang }).take(30) }
-    if (extra.isNotEmpty()) { Text(stringResource(R.string.from_addons), Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp), color = ak.dim, fontSize = 14.sp); extra.forEach { x -> Pick(langName(x.lang), false, { e.addSub(x); onClose() }, sub = x.name) } }
+    val known = inside.filter { it.lang != null && it.lang !in want }; val blank = inside.filter { it.lang == null }; val others = extra.filter { it !in theirs }.take(30)
+    known.forEach { row(it) }
+    if (others.isNotEmpty()) { Text(stringResource(R.string.from_addons), Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp), color = ak.dim, fontSize = 14.sp); others.forEach { row(it) } }
+    if (blank.isNotEmpty()) { Text(stringResource(if (e.peeking) R.string.lang_looking else R.string.lang_unknown_head), Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp), color = ak.dim, fontSize = 14.sp); blank.forEach { row(it) } }
     if (e.textId >= 0) Delay(R.string.sub_delay, e.subDelay) { e.delaySub(it) }
     Text(stringResource(R.string.sub_size), Modifier.padding(start = 14.dp, top = 12.dp, bottom = 8.dp), color = ak.dim, fontSize = 14.sp)
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { SubSize.entries.forEach { z -> Chip(stringResource(sizeName(z)), s.subSize == z, { vm.prefs.update { it.copy(subSize = z) }; e.restyle() }) } }

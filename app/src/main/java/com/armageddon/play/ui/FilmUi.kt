@@ -63,7 +63,7 @@ fun infoLine(m: MetaInfo, genres: Int = 1): String {
     return (if (at < 0) l + g else l.take(at) + g + l.drop(at)).joinToString("  •  ")
 }
 @Composable
-fun duration(min: Int) = if (min >= 60) stringResource(R.string.dur_hm, min / 60, min % 60) else stringResource(R.string.dur_m, min)
+fun duration(min: Int) = if (min >= 60 && min % 60 == 0) stringResource(R.string.dur_h, min / 60) else if (min >= 60) stringResource(R.string.dur_hm, min / 60, min % 60) else stringResource(R.string.dur_m, min)
 @Composable
 fun genre(g: String) = genreName(g, stringResource(R.string.lang_code) == "tr")
 
@@ -73,9 +73,9 @@ private val TYPE_WORD = Regex("\\s*\\b(film(ler)?i?|dizi(ler)?i?|movies?|series|
 /** Filmler ve Diziler sekmesinde kategori adı: "Popüler Filmler" yerine "Popüler". */
 fun chipName(s: String) = s.replace(TYPE_WORD, "").trim(' ', '•', '-').ifEmpty { s }
 
-class HeroPick(val poster: Poster, val meta: MetaInfo?)
+class HeroPick(val poster: Poster, val meta: MetaInfo?) { fun name(vm: Vm) = shownName(meta?.name.orEmpty(), poster.name, vm.app.lang == "tr") }
 /** Koleksiyondaki karonun açabildiği kataloglar; eklentisi kurulu değilse boş kalır. */
-fun ShelfTile.open(all: List<Addon>) = parts.mapNotNull { p -> val a = all.firstOrNull { it.id == p.addon } ?: return@mapNotNull null; p to (a to (a.catalogs.firstOrNull { it.type == p.type && it.id == p.catalog } ?: Catalog(a.url, p.type, p.catalog, p.title, false, false, true, emptyList()))) }
+fun ShelfTile.open(all: List<Addon>) = parts.mapNotNull { p -> val a = all.firstOrNull { it.url == p.addon } ?: all.firstOrNull { it.id == p.addon } ?: return@mapNotNull null; p to (a to (a.catalogs.firstOrNull { it.type == p.type && it.id == p.catalog } ?: Catalog(a.url, p.type, p.catalog, p.title, false, false, true, emptyList()))) }
 
 @Composable
 fun FilmHomeScreen(vm: Vm) {
@@ -95,7 +95,7 @@ fun FilmHomeScreen(vm: Vm) {
         vm.app.getSharedPreferences("hero", 0).edit().putString("art", best!!.meta?.background ?: best!!.poster.poster).apply()
         value = best; vm.keep("hero") { arrayOfNulls<HeroPick>(1) }[0] = best
     }
-    FilmHomeContent(vm, hero, watched, shelves, rows, clouds.filter { !it.onlyLive }.map { it.name to it.rows.take(3) }) { a, c -> vm.row(a, c) }
+    FilmHomeContent(vm, hero, watched, autoShelves(addons, shelves.map { it.second }) + shelves, rows, clouds.filter { !it.onlyLive }.map { it.name to it.rows.take(3) }) { a, c -> vm.row(a, c) }
 }
 suspend fun cloudRow(vm: Vm, provider: String, r: MainPageRequest): List<CloudRow> {
     val k = provider + "|" + r.name + "|" + r.data
@@ -107,30 +107,32 @@ suspend fun cloudRow(vm: Vm, provider: String, r: MainPageRequest): List<CloudRo
 @Composable
 fun FilmHomeContent(vm: Vm, hero: HeroPick?, watched: List<Watched>, shelves: List<Pair<String, Shelf>>, rows: List<Pair<Addon, Catalog>>, clouds: List<Pair<String, List<MainPageRequest>>>, load: suspend (Addon, Catalog) -> List<Poster>) {
     val tv = LocalTv.current
-    var sheet by remember { mutableStateOf<Item?>(null) }; val channels by vm.app.channels.state.collectAsState(); val live = hasLive(vm)
+    var sheet by remember { mutableStateOf<Item?>(null) }; val channels by vm.app.channels.state.collectAsState(); val live = hasLive(vm); val set by vm.prefs.state.collectAsState()
     val state = vm.keep("list|fhome") { LazyListState() }
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = if (tv) 40.dp else 18.dp)) {
         item(key = "hero") { if (tv) TvHero(vm, hero, rows.isEmpty() && clouds.isEmpty()) else PhoneHero(vm, hero) }
         item(key = "haber") { UpdateStrip(vm) }
         val cast = vm.app.caster.item
         if (cast != null) item(key = "cast") { Card(Modifier.fillMaxWidth().padding(start = 16.dp, end = sideEnd, bottom = 14.dp), { vm.open(Screen.Remote) }) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(I.CastConnected, null, tint = ak.blueText); Column(Modifier.padding(start = 16.dp)) { Text(cast.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(stringResource(R.string.playing_on, vm.app.caster.tv ?: "TV"), color = ak.dim, fontSize = 14.sp) } } } }
-        if (watched.isNotEmpty()) item(key = "watched") {
-            SectionTitle(stringResource(R.string.where_left))
-            LazyRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) { items(watched, key = { it.item.key }) { w -> LeftCard(w, { vm.play(w) }) { sheet = w.item } } }
-        }
-        if (channels.isNotEmpty()) item(key = "kanallar") {
-            SectionTitle(stringResource(R.string.fav_channels), stringResource(R.string.all)) { vm.tab = Tab.FLIVE }
-            LazyRow(Modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) { itemsIndexed(channels, key = { _, p -> p.type + "|" + p.id }) { n, p -> ChannelTile(p, false, { vm.channel(channels, n) }, null, Modifier.width(if (tv) 132.dp else 112.dp)) } }
-        }
         if (rows.isEmpty() && clouds.isEmpty() && !live) item(key = "none") { Column(Modifier.padding(start = 20.dp, end = sideEnd, top = 14.dp)) { Text(stringResource(R.string.no_catalogs), color = ak.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(stringResource(R.string.no_catalogs_sub), Modifier.padding(top = 6.dp, bottom = 14.dp), color = ak.dim, fontSize = 15.sp, lineHeight = 21.sp); MainBtn(stringResource(R.string.add_addon), { vm.addAddon = true }) } }
-        val pinned = shelves.filter { it.second.pin }; val rest = shelves.filter { !it.second.pin }
-        fun shelf(l: List<Pair<String, Shelf>>) = items(l, key = { "raf|" + it.first + "|" + it.second.id }) { (u, s) -> ShelfRow(vm, u, s) }
-        shelf(pinned)
-        val head = rows.take(3)
-        fun cats(l: List<Pair<Addon, Catalog>>) = items(l, key = { (_, c) -> c.addon + "|" + c.type + "|" + c.id }) { (a, c) -> CatalogRow(vm, a, c, load) }
-        cats(head); shelf(rest); cats(rows.drop(3))
-        if (clouds.isNotEmpty()) item(key = "siteler") { SectionTitle(stringResource(R.string.sites)); LazyRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) { items(clouds, key = { it.first }) { (n, _) -> Chip(n, false, { vm.open(Screen.CloudPage(n)) }) } } }
-        clouds.forEach { (n, l) -> items(l, key = { "cs|" + n + "|" + it.name + "|" + it.data }) { r -> CloudRows(vm, n, r, { r.name.ifEmpty { it } + " • " + n }) } }
+        fun shelf(l: List<Pair<String, Shelf>>) = items(l, key = { "raf|" + it.first + "|" + it.second.id }) { (u, s) -> ShelfRow(vm, u, s) { a, c, g -> if (g == null) load(a, c) else vm.row(a, c, g) } }
+        HomeRow.order(set.homeOrder).filter { it.id !in set.homeOff }.forEach { r -> when (r) {
+            HomeRow.LEFT -> if (watched.isNotEmpty()) item(key = "watched") {
+                SectionTitle(stringResource(R.string.where_left))
+                LazyRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) { items(watched, key = { it.item.key }) { w -> LeftCard(w, { vm.play(w) }) { sheet = w.item } } }
+            }
+            HomeRow.CHANNELS -> if (channels.isNotEmpty()) item(key = "kanallar") {
+                SectionTitle(stringResource(R.string.fav_channels), stringResource(R.string.all)) { vm.tab = Tab.FLIVE }
+                LazyRow(Modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) { itemsIndexed(channels, key = { _, p -> p.type + "|" + p.id }) { n, p -> ChannelTile(p, false, { vm.channel(channels, n) }, null, Modifier.width(if (tv) 132.dp else 112.dp)) } }
+            }
+            HomeRow.NEW, HomeRow.PLATFORMS, HomeRow.GENRES -> shelf(shelves.filter { it.first == Tiles.AUTO && it.second.id == r.id })
+            HomeRow.MINE -> shelf(shelves.filter { it.first != Tiles.AUTO }.sortedBy { !it.second.pin })
+            HomeRow.LISTS -> items(rows, key = { (_, c) -> c.addon + "|" + c.type + "|" + c.id }) { (a, c) -> CatalogRow(vm, a, c, load) }
+            HomeRow.SITES -> if (clouds.isNotEmpty()) {
+                item(key = "siteler") { SectionTitle(stringResource(R.string.sites)); LazyRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) { items(clouds, key = { it.first }) { (n, _) -> Chip(n, false, { vm.open(Screen.CloudPage(n)) }) } } }
+                clouds.forEach { (n, l) -> items(l, key = { "cs|" + n + "|" + it.name + "|" + it.data }) { x -> CloudRows(vm, n, x, { x.name.ifEmpty { it } + " • " + n }) } }
+            }
+        } }
     }
     StatusShade(state)
     sheet?.let { i -> ItemSheet(vm, i) { sheet = null } }
@@ -155,13 +157,13 @@ private fun PhoneHero(vm: Vm, h: HeroPick?) = Box(Modifier.fillMaxWidth().height
         }
     }
     if (h != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
-        Text(h.meta?.name?.ifEmpty { null } ?: h.poster.name, Modifier.semantics { heading() }, color = ak.text, fontSize = capped(30), lineHeight = capped(35), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(h.name(vm), Modifier.semantics { heading() }, color = ak.text, fontSize = capped(30), lineHeight = capped(35), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(h.meta?.let { infoLine(it) } ?: h.poster.info, Modifier.padding(top = 6.dp, bottom = 14.dp), color = if (ak.dark) Color(0xFFC5CDDC) else ak.dim, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { MainBtn(stringResource(R.string.watch), { watch(vm, h) }, Modifier.weight(1f), icon = I.PlayArrow); AddToList(vm, h.poster, Modifier.weight(1.45f)) }
     }
 }
 /** Filmde doğrudan kaynaklar, dizide bölüm listesi açılır. */
-private fun watch(vm: Vm, h: HeroPick) { val m = h.meta; val v = if (m == null || m.episodes.isNotEmpty() || h.poster.type == "series") null else m.defaultVideo ?: h.poster.id.takeIf { !h.poster.type.startsWith(Cloud.PRE) }; vm.open(if (v != null) Screen.Sources(h.poster.type, h.poster.id, m!!.name, v) else Screen.Details(h.poster.type, h.poster.id, h.poster.name)) }
+private fun watch(vm: Vm, h: HeroPick) { val m = h.meta; val v = if (m == null || m.episodes.isNotEmpty() || h.poster.type == "series") null else m.defaultVideo ?: h.poster.id.takeIf { !h.poster.type.startsWith(Cloud.PRE) }; vm.open(if (v != null) Screen.Sources(h.poster.type, h.poster.id, h.name(vm), v) else Screen.Details(h.poster.type, h.poster.id, h.poster.name)) }
 
 @Composable
 private fun TvHero(vm: Vm, h: HeroPick?, none: Boolean) = Box(Modifier.fillMaxWidth().height(if (none) 60.dp else 316.dp)) {
@@ -171,7 +173,7 @@ private fun TvHero(vm: Vm, h: HeroPick?, none: Boolean) = Box(Modifier.fillMaxWi
             if (!LocalBack.current) { Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to ak.bg, .55f to ak.bg.copy(alpha = .3f), 1f to Color.Transparent))); Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to ak.bg))) }
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 26.dp).width(430.dp)) {
-            Text(h.meta?.name?.ifEmpty { null } ?: h.poster.name, color = ak.text, fontSize = 33.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(h.name(vm), color = ak.text, fontSize = 33.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(h.meta?.let { infoLine(it) } ?: h.poster.info, Modifier.padding(top = 8.dp), color = ak.dim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             h.meta?.text?.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(top = 8.dp), color = if (ak.dark) Color(0xFFC5CDDC) else ak.dim, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -217,23 +219,6 @@ private fun CatalogRow(vm: Vm, a: Addon, c: Catalog, load: suspend (Addon, Catal
         Posters(vm, p.take(25), c.addon + c.type + c.id)
     }
 }
-@Composable
-private fun ShelfRow(vm: Vm, url: String, s: Shelf) = Column(Modifier.padding(bottom = 14.dp)) {
-    SectionTitle(s.title)
-    LazyRow(state = vm.keep("sıra|raf" + s.id) { LazyListState() }, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) {
-        items(s.folders, key = { it.id }) { f ->
-            val here = "raf" + s.id + f.id
-            Box((if (vm.lastFocus["poster"] == here) Modifier.firstFocus() else Modifier).height(98.dp).aspectRatio(if (f.wide) 16 / 9f else 1.35f).clip(R12).background(ak.cardHi).border(1.dp, ak.line, R12).tvRing(R12).clickable { vm.lastFocus["poster"] = here; vm.open(Screen.Shelf(url, s.id, f.id)) }) {
-                if (f.cover != null) Art(f.cover, I.Movie, Modifier.fillMaxSize(), iconSize = 1.dp)
-                if (!f.hideTitle || f.cover == null) {
-                    if (f.cover != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.35f to Color.Transparent, 1f to Color(0xD905080F))))
-                    Text(listOf(if (f.cover == null) f.emoji else "", f.title).filter { it.isNotEmpty() }.joinToString("  "), Modifier.align(Alignment.BottomStart).padding(10.dp), color = if (f.cover != null) Color.White else ak.text, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}
-
 /** CloudStream kaynağının ana sayfasındaki bir istek; bir ya da birkaç sıra döner. */
 @Composable
 fun CloudRows(vm: Vm, provider: String, r: MainPageRequest, name: (String) -> String = { it }, only: Boolean? = null, onEmpty: () -> Unit = {}, load: suspend (MainPageRequest) -> List<CloudRow> = { cloudRow(vm, provider, it) }) {
@@ -325,7 +310,8 @@ fun AllScreen(vm: Vm, s: Screen.All) {
 @Composable
 fun ShelfScreen(vm: Vm, s: Screen.Shelf) {
     val addons by vm.app.addons.state.collectAsState(); val extras by vm.app.extras.state.collectAsState()
-    val f = extras.firstOrNull { it.url == s.url }?.shelves?.firstOrNull { it.id == s.shelf }?.folders?.firstOrNull { it.id == s.tile }
+    val auto = if (s.url == Tiles.AUTO) autoShelves(addons, emptyList()).map { it.second } else emptyList()
+    val f = (if (s.url == Tiles.AUTO) auto else extras.firstOrNull { it.url == s.url }?.shelves)?.firstOrNull { it.id == s.shelf }?.folders?.firstOrNull { it.id == s.tile }
     val l = remember(f, addons) { f?.open(addons).orEmpty() }
     var at by vm.keep("raf|" + s.shelf + "|" + s.tile) { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {

@@ -25,7 +25,8 @@ import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
 import java.util.concurrent.Executors
 
-data class Trk(val id: Int, val name: String, val tr: Boolean = false)
+/** Ses ya da altyazı parçası. [name] dosyada yazan addır; boşsa ekranda [no] ile gösterilir. [lang] iki harfli kod, [guess] yazının içinden tahmin edildi. */
+data class Trk(val id: Int, val name: String, val lang: String? = null, val no: Int = 0, val guess: Boolean = false, val picture: Boolean = false) { val key get() = listOfNotNull(lang.takeIf { !guess }, name.ifEmpty { null }).joinToString(" • ").ifEmpty { "#$no" } }
 enum class Fit { FIT, FILL, STRETCH, R16_9, R4_3 }
 
 /**
@@ -54,7 +55,11 @@ class Engine(private val app: App) {
     var portrait by mutableStateOf(false); private set
     /** Kaldığın yerden başladıysa o an; ekranda "baştan başla" düğmesi için. */
     var resumedAt by mutableLongStateOf(0L); private set
-    var extraSubs by mutableStateOf<List<Sub>>(emptyList())
+    var extraSubs by mutableStateOf<List<Sub>>(emptyList()); private set
+    /** Eklentilerin altyazı yanıtı bekleniyor; gelene kadar ikinci dile geçilmez. */
+    private var awaiting = false
+    fun awaitSubs() { awaiting = true }
+    fun offerSubs(l: List<Sub>) { awaiting = false; extraSubs = l; choose() }
     /** A-B tekrarı; -1 seçilmedi demektir. */
     var loopA by mutableLongStateOf(-1L); private set
     var loopB by mutableLongStateOf(-1L); private set
@@ -115,9 +120,12 @@ class Engine(private val app: App) {
     }
     private fun load(i: Item, from: Long?) {
         val g = ++gen
+        // Aynı film yeniden yüklenince (yazılımla çözme, tekrar deneme, baştan izleme) eklentilerden gelen altyazılar kalır.
+        if (item?.key != i.key) { extraSubs = emptyList(); awaiting = false }
         item = i; playing = false; buffering = true; error = false; ended = false; started = false; position = 0; duration = i.duration; seekable = false
-        audio = emptyList(); texts = emptyList(); audioId = -1; textId = -1; subDelay = 0; audioDelay = 0; extraSubs = emptyList(); portrait = false; loopA = -1; loopB = -1; fast = false; recalled = false
-        series = SeriesPrefs.key(i); series?.let { rate = app.series.get(it).speed } ?: run { rate = 1f }
+        audio = emptyList(); texts = emptyList(); audioId = -1; textId = -1; subDelay = 0; audioDelay = 0; portrait = false; loopA = -1; loopB = -1; fast = false
+        audioSet = false; textSet = false; guesses = emptyMap(); drawn = emptySet(); peeking = false
+        series = SeriesPrefs.key(i); memo = series ?: if (i.live || i.audio) null else "v|" + i.key; series?.let { rate = app.series.get(it).speed } ?: run { rate = 1f }
         main.removeCallbacks(slow); if (i.online && (!i.live || i.meta != null)) main.postDelayed(slow, if (i.live) 30_000 else 40_000)
         val start = from ?: app.watch.get(i.key)?.position ?: 0L
         resumedAt = if (from == null) start else 0
@@ -140,27 +148,88 @@ class Engine(private val app: App) {
                 p.play()
                 applyEq(p)
                 if (rate != 1f && !i.live) p.rate = rate
-                subsFor(i).forEachIndexed { n, s -> p.addSlave(IMedia.Slave.Type.Subtitle, uri(s.url), n == 0) }
+                val l = subsFor(i)
+                // Kullanıcının kendi verdiği dosya hemen açılır; kaynağın verdiklerinden hangisinin açılacağına [choose] karar verir.
+                val own = app.submem.get(i.key) != null || (!i.online && l.isNotEmpty() && memo?.let { app.series.get(it).text } != "-")
+                l.forEachIndexed { n, s -> p.addSlave(IMedia.Slave.Type.Subtitle, uri(s.url), n == 0 && own) }
             } catch (t: Throwable) { android.util.Log.w("ArmageddonPlay", "açılamadı", t); main.post { if (g == gen) fail() } }
         }
     }
-    private var series: String? = null; private var recalled = false
+    private var series: String? = null
+    /** Ses ve altyazı seçiminin saklandığı ad: dizide dizinin, filmde filmin kendisi. */
+    private var memo: String? = null
+    private var audioSet = false; private var textSet = false
     private fun fail() { main.removeCallbacks(slow); playing = false; val i = item ?: return; if (!started && onFail?.invoke(i) == true) { error = false; buffering = true } else { error = true; buffering = false } }
     /** Hiç başlamayan yayın da açılamamış sayılır. */
     private val slow = Runnable { if (!started && !error && item != null) { if (onFail?.invoke(item!!) == true) buffering = true else main.postDelayed({ if (!started && !error) { error = true; buffering = false } }, 20_000) } }
     fun giveUp() { if (!started) { error = true; buffering = false } }
     /** Aynı film başka kaynaktan, aynı yerden sürer. */
-    fun swap(i: Item) { val p = position; if (started) save(); queue = queue.mapIndexed { n, x -> if (n == index) i else x }.ifEmpty { listOf(i) }; load(i, if (i.live) 0 else p) }
-    private fun recall(l: List<Trk>, a: List<Trk>) {
-        val k = series ?: return; if (recalled || (l.isEmpty() && a.isEmpty())) return
-        recalled = true; val s = app.series.get(k)
-        s.audio?.let { n -> a.firstOrNull { it.name == n }?.let { if (it.id != audioId) { audioId = it.id; vlcThread.execute { mp?.setAudioTrack(it.id) } } } }
-        s.text?.let { n -> if (n == "-") { textId = -1; vlcThread.execute { mp?.setSpuTrack(-1) } } else l.firstOrNull { it.name == n }?.let { if (it.id != textId) { textId = it.id; vlcThread.execute { mp?.setSpuTrack(it.id) } } } }
-        // Kayıtlı seçim yoksa: Türkçe ses/dublaj varsa onu, yoksa Türkçe altyazıyı kendiliğinden seç.
-        if (app.prefs.value.autoTrAudio && app.lang == "tr") {
-            if (s.audio == null && a.size > 1) a.firstOrNull { it.tr }?.let { if (it.id != audioId) { audioId = it.id; vlcThread.execute { mp?.setAudioTrack(it.id) } } }
-            if (s.text == null && textId < 0 && a.none { it.tr && it.id == audioId }) l.firstOrNull { it.tr }?.let { if (it.id != textId) { textId = it.id; vlcThread.execute { mp?.setSpuTrack(it.id) } } }
+    fun swap(i: Item) { val p = position; val subs = extraSubs; val w = awaiting; if (started) save(); queue = queue.mapIndexed { n, x -> if (n == index) i else x }.ifEmpty { listOf(i) }; load(i, if (i.live) 0 else p); extraSubs = subs; awaiting = w }
+    /** Sorun ararken: adb shell setprop log.tag.ArmageddonSes DEBUG */
+    private fun note(s: String) { if (android.util.Log.isLoggable("ArmageddonSes", android.util.Log.DEBUG)) android.util.Log.d("ArmageddonSes", s) }
+    private fun setAudio(t: Trk) { note("ses seçildi: $t"); audioSet = true; if (t.id != audioId) { audioId = t.id; vlcThread.execute { mp?.setAudioTrack(t.id) } } }
+    private fun setText(id: Int) { note("altyazı seçildi: ${texts.firstOrNull { it.id == id }}"); textSet = true; if (id != textId) { textId = id; vlcThread.execute { mp?.setSpuTrack(id) } } }
+    /**
+     * Ses ve altyazıyı kendiliğinden seçer: önce bu film ya da dizi için hatırlanan, yoksa ayarlardaki diller.
+     * Parçalar ve eklenti altyazıları geç gelebildiği için her değişiklikte yeniden bakılır; kullanıcı seçtiyse karışmaz.
+     */
+    private fun choose() {
+        val i = item ?: return; if (!started || i.live || i.audio) return
+        val was = memo?.let { app.series.get(it) }; val s = app.prefs.value
+        fun hit(l: List<Trk>, n: String) = l.firstOrNull { it.key == n } ?: l.firstOrNull { it.lang != null && it.name.isNotEmpty() && n == Langs.name(it.lang, app.lang) + " • " + it.name } ?: Regex("^(?:Parça|Track) (\\d+)$").find(n)?.let { m -> l.firstOrNull { it.lang == null && it.no == m.groupValues[1].toInt() } } ?: l.firstOrNull { it.name.isEmpty() && it.lang != null && Langs.code(n) == it.lang }
+        if (!audioSet) {
+            val old = was?.audio?.let { hit(audio, it) }
+            if (old != null) setAudio(old) else if (audio.size > 1) s.speech(app.lang).firstNotNullOfOrNull { l -> audio.filter { it.lang == l }.minByOrNull { side(it) } }?.let { setAudio(it) }
         }
+        if (textSet) return
+        if (was?.text == "-") { if (textId >= 0) setText(-1); return }
+        was?.text?.let { hit(texts, it) }?.let { setText(it.id); return }
+        // Eklentiden seçilen altyazının yalnız dili hatırlanır; o dil başa geçer.
+        val asked = was?.text?.takeIf { it.length == 2 && Langs.code(it) == it }; val want = (listOfNotNull(asked) + s.reading(app.lang)).distinct(); if (want.isEmpty()) return
+        val now = audio.firstOrNull { it.id == audioId }; val spoken = now?.lang ?: if (audio.size <= 1) i.speech else null
+        // Konuşma zaten okumak istenen dildeyse altyazı açılmaz.
+        if (asked == null && spoken == want[0]) return
+        for (l in want) {
+            texts.filter { it.lang == l }.minByOrNull { side(it) }?.let { setText(it.id); return }
+            extraSubs.firstOrNull { Langs.same(it.lang, l) }?.let { note("eklenti altyazısı: $it"); addSub(it, false); return }
+            if (awaiting || l == spoken) return
+        }
+        // Kendi dosyasında bakmak ucuzdur; internetten gelende ancak altyazı bölümü açılınca bakılır.
+        if (!i.online && texts.any { it.lang == null }) peek()
+    }
+    /** Yönetmen yorumu, yalnız yabancı konuşma ve işitme engelliler için olanlar sona kalır. */
+    private fun side(t: Trk): Int { val f = foldText(t.name); return if ("comment" in f || "yorum" in f || "forced" in f || "zorunlu" in f || "signs" in f) 2 else if ("sdh" in f || "isitme" in f) 1 else 0 }
+
+    private var guesses: Map<Int, String> = emptyMap(); private var drawn: Set<Int> = emptySet()
+    var peeking by mutableStateOf(false); private set
+    private var peeked = -1
+    /** Dili yazmayan altyazıların içine bakıp dilini tahmin eder. Bir yayın için bir kez yapılır. */
+    fun peek() {
+        val i = item ?: return; val g = gen
+        if (peeking || peeked == g || !started || i.live || texts.none { it.lang == null && !it.picture }) return
+        val u = served ?: i.url; if (".m3u8" in u || !(u.startsWith("http") || u.startsWith("/") || u.startsWith("content:"))) return
+        peeked = g; peeking = true
+        Thread({
+            val r = runCatching { Peek.read({ at -> source(i, u, at) }) { g != gen } }.onFailure { android.util.Log.w("ArmageddonPlay", "altyazı dili: $it") }.getOrDefault(emptyList())
+            note("altyazı dili: " + r.joinToString { "${it.lang ?: Langs.guess(it.lines.toString())}/${it.lines.length}" })
+            main.post {
+                if (g != gen) return@post
+                peeking = false
+                // Hiç yazı okunamadıysa bölüm yeniden açılınca bir daha denenir.
+                if (i.online && r.all { it.lines.isEmpty() }) peeked = -1
+                // Dosyanın içindekiler önce gelir, yandan eklenenler sonda. Dili yazanlar iki okuyucuda aynı değilse sıra güvenilmezdir.
+                val mine = texts
+                if (r.isEmpty() || r.size > mine.size || r.indices.any { n -> val a = Langs.code(r[n].lang); a != null && mine[n].lang != null && a != mine[n].lang }) return@post
+                guesses = r.mapIndexedNotNull { n, t -> (Langs.code(t.lang) ?: Langs.guess(t.lines.toString()))?.let { mine[n].id to it } }.toMap(); drawn = r.mapIndexedNotNull { n, t -> mine[n].id.takeIf { t.picture } }.toSet(); tracks()
+            }
+        }, "peek").apply { isDaemon = true }.start()
+    }
+    private fun source(i: Item, u: String, at: Long): java.io.InputStream {
+        if (u.startsWith("/")) return java.io.FileInputStream(u).apply { channel.position(at) }
+        if (u.startsWith("content:")) return ParcelFileDescriptor.AutoCloseInputStream(app.contentResolver.openFileDescriptor(Uri.parse(u), "r")!!).apply { channel.position(at) }
+        val r = Net.http.newCall(okhttp3.Request.Builder().url(u).header("Range", "bytes=$at-").apply { i.ua?.let { header("User-Agent", it) }; i.referer?.let { header("Referer", it) } }.build()).execute()
+        if (r.code != 206 && !(r.isSuccessful && at == 0L)) { r.close(); throw java.io.IOException("HTTP ${r.code}") }
+        return r.body!!.byteStream()
     }
     private fun uri(u: String): Uri = if (u.startsWith("/")) Uri.fromFile(File(u)) else Uri.parse(u)
 
@@ -205,14 +274,15 @@ class Engine(private val app: App) {
     }
     private fun fetch(s: Sub): Sub? = runCatching {
         val ext = extOf(s.url.substringBefore('?')).takeIf { it in SUB_EXT } ?: "srt"
-        val tag = s.lang?.filter { it.isLetterOrDigit() }?.take(6) ?: "x"
+        // VLC altyazının dilini dosya adından okur.
+        val tag = Langs.code(s.lang) ?: "x"
         val f = File(app.subDir, "%08x.%s.%s".format(s.url.hashCode(), tag, ext))
         if (!f.isFile) Net.file(s.url, f, 8L shl 20)
         s.copy(url = f.path)
     }.getOrNull()
 
     /** Seçilen dosyayı ya da eklentinin altyazısını filme ekler. */
-    fun addSub(s: Sub) { val g = gen; vlcThread.execute { val r = if (s.url.startsWith("http")) fetch(s) else s; if (r != null && g == gen) mp?.addSlave(IMedia.Slave.Type.Subtitle, uri(r.url), true) else if (r == null) app.say(com.armageddon.play.R.string.sub_failed) } }
+    fun addSub(s: Sub, picked: Boolean = true) { textSet = true; if (picked) s.lang?.let { l -> Langs.code(l) }?.let { l -> memo?.let { k -> app.series.set(k) { it.copy(text = l) } } }; val g = gen; vlcThread.execute { val r = if (s.url.startsWith("http")) fetch(s) else s; if (r != null && g == gen) mp?.addSlave(IMedia.Slave.Type.Subtitle, uri(r.url), true) else if (r == null) app.say(com.armageddon.play.R.string.sub_failed) } }
 
     private fun event(e: MediaPlayer.Event) {
         val p = mp ?: return
@@ -260,25 +330,14 @@ class Engine(private val app: App) {
     private fun tracks() {
         val p = mp ?: return
         runCatching {
-            audio = p.audioTracks.orEmpty().filter { it.id >= 0 }.map { Trk(it.id, named(it.name), isTr(it.name)) }; audioId = p.audioTrack
-            texts = p.spuTracks.orEmpty().filter { it.id >= 0 }.map { Trk(it.id, named(it.name), isTr(it.name)) }; textId = p.spuTrack
+            val a = p.audioTracks.orEmpty().filter { it.id >= 0 }; val t = p.spuTracks.orEmpty().filter { it.id >= 0 }
+            note("parçalar: " + a.joinToString { "${it.id}=${it.name}" } + " | " + t.joinToString { "${it.id}=${it.name}" } + " seçili ${p.audioTrack}/${p.spuTrack}")
+            var n = 0; audio = a.map { x -> val (name, lang) = Langs.track(x.name); Trk(x.id, name, lang, if (name.isEmpty() && lang == null) ++n else 0) }; audioId = p.audioTrack
+            n = 0
+            texts = t.map { x -> val (name, lang) = Langs.track(x.name); Trk(x.id, name, lang ?: guesses[x.id], if (name.isEmpty() && lang == null) ++n else 0, lang == null && x.id in guesses, x.id in drawn) }
+            textId = p.spuTrack
         }
-        if (started) recall(texts, audio)
-    }
-
-    /** Parça adı Türkçe mi: VLC'nin "[Turkish]" dil etiketi ya da addaki "türkçe/dublaj/yerli". */
-    private fun isTr(n: String): Boolean {
-        val lang = Regex("\\[(.+)]$").find(n)?.groupValues?.get(1)?.let { foldText(it) }
-        if (lang != null && (lang.startsWith("turk") || lang == "tr" || lang == "tur")) return true
-        val f = foldText(n)
-        return f.contains("turkce") || f.contains("turkish") || f.contains("dublaj") || f.contains("yerli")
-    }
-
-    /** VLC "Track 1 - [Turkish]" der; dili uygulamanın diliyle gösterilir. */
-    private fun named(n: String): String {
-        val l = Regex("\\[(.+)]$").find(n)?.groupValues?.get(1)
-        if (l != null) { val loc = java.util.Locale.forLanguageTag(app.lang); val hit = java.util.Locale.getISOLanguages().firstOrNull { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH).equals(l, true) }; val own = n.substringBefore(" - [").takeIf { !it.matches(Regex("Track \\d+")) }; return listOfNotNull(hit?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(loc).replaceFirstChar { c -> c.uppercase(loc) } } ?: l, own).joinToString(" • ") }
-        return if (app.lang == "tr") n.replace(Regex("^Track (\\d+)"), "Parça $1") else n
+        if (started) choose()
     }
 
     fun save() { val i = item ?: return; if (duration > 0 && (started || ended)) app.watch.save(i, position, duration) }
@@ -297,8 +356,8 @@ class Engine(private val app: App) {
     fun jump(i: Int) { if (i in queue.indices) { save(); index = i; load(queue[i], null) } }
     fun retry() { item?.let { load(it, position.takeIf { p -> p > 0 && !it.live }) } }
     fun restart() { resumedAt = 0; seek(0) }
-    fun pickAudio(id: Int) { audioId = id; series?.let { k -> app.series.set(k) { it.copy(audio = audio.firstOrNull { t -> t.id == id }?.name) } }; vlcThread.execute { mp?.setAudioTrack(id) } }
-    fun pickText(id: Int) { textId = id; series?.let { k -> app.series.set(k) { it.copy(text = if (id < 0) "-" else texts.firstOrNull { t -> t.id == id }?.name) } }; vlcThread.execute { mp?.setSpuTrack(id) } }
+    fun pickAudio(id: Int) { audioSet = true; audioId = id; memo?.let { k -> app.series.set(k) { it.copy(audio = audio.firstOrNull { t -> t.id == id }?.key) } }; vlcThread.execute { mp?.setAudioTrack(id) } }
+    fun pickText(id: Int) { textSet = true; textId = id; memo?.let { k -> app.series.set(k) { it.copy(text = if (id < 0) "-" else texts.firstOrNull { t -> t.id == id }?.key) } }; vlcThread.execute { mp?.setSpuTrack(id) } }
     fun fast(on: Boolean) { if (on == fast || item?.live == true) return; fast = on; val r = if (on) 2f else rate; vlcThread.execute { mp?.rate = r } }
     fun loop() { when { loopA < 0 -> loopA = position; loopB < 0 && position > loopA + 500 -> loopB = position; else -> { loopA = -1; loopB = -1 } } }
     /** Ekran kapalıyken yalnız ses sürer. */
@@ -361,7 +420,6 @@ class Engine(private val app: App) {
     @Suppress("DEPRECATION") private fun unfocus() { if (Build.VERSION.SDK_INT >= 26) am.abandonAudioFocusRequest(req!!) else am.abandonAudioFocus(listener) }
 
     companion object {
-        private val same = listOf(setOf("tr", "tur"), setOf("en", "eng"), setOf("de", "ger", "deu"), setOf("fr", "fre", "fra"), setOf("es", "spa"), setOf("ar", "ara"), setOf("ru", "rus"))
-        fun sameLang(a: String, b: String): Boolean { val x = a.lowercase().take(3).trimEnd('-', '_'); val y = b.lowercase(); return x == y || same.any { x in it && y in it } }
+        fun sameLang(a: String, b: String) = Langs.same(a, b)
     }
 }

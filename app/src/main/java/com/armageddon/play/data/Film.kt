@@ -99,7 +99,9 @@ data class Marks(val quality: Int, val hdr: Boolean, val vision: Boolean, val tr
         }
     }
 }
-class Pickable(val stream: Stream, val marks: Marks)
+/** Kaynak listesindeki gruplar. */
+enum class Voice(val label: Int) { TURKISH(com.armageddon.play.R.string.voice_tr), SUBTITLED(com.armageddon.play.R.string.voice_sub), OTHER(com.armageddon.play.R.string.voice_other), SITE(com.armageddon.play.R.string.voice_site) }
+class Pickable(val stream: Stream, val marks: Marks) { val voice get() = if (stream.external) Voice.SITE else if (marks.trAudio) Voice.TURKISH else if (marks.trSub) Voice.SUBTITLED else Voice.OTHER }
 /** En iyi kaynak üstte; sitede açılanlar en sonda. */
 fun ranked(l: List<Stream>): List<Pickable> = l.map { Pickable(it, Marks.of(it)) }.sortedWith(compareBy<Pickable> { it.stream.external }.thenByDescending { it.marks.score })
 /** Kullanıcının rozet dosyasından bu kaynağa uyanlar. */

@@ -66,6 +66,7 @@ fun SettingsScreen(vm: Vm) {
             }
             Set(stringResource(R.string.sections)) {
                 if (addons.isNotEmpty() || repos.isNotEmpty()) SettingRow(profileIcon(vm.film), stringResource(R.string.go_other, stringResource(profileName(!vm.film))), onClick = { vm.profile(!vm.film) })
+                if (addons.isNotEmpty() || repos.isNotEmpty()) SettingRow(I.ViewList, stringResource(R.string.home_layout), sub = stringResource(R.string.home_layout_sub), onClick = { vm.open(Screen.HomeLayout) })
                 (if (addons.isNotEmpty() || repos.isNotEmpty()) listOf(false, true) else listOf(false)).forEach { f -> SettingRow(if (f in locks) I.Lock else I.LockOpen, stringResource(R.string.lock_of, stringResource(profileName(f))), stringResource(if (f in locks) R.string.on else R.string.off), onClick = { if (f in locks) pick = if (f) "off1" else "off0" else vm.open(Screen.PinSet(f)) }) }
                 if (locks.isNotEmpty() && gates.isEmpty() && (c.activity() as? com.armageddon.play.MainActivity)?.canFinger == true) SettingRow(I.Fingerprint, stringResource(R.string.use_finger), onClick = { vm.prefs.update { it.copy(finger = !it.finger) } }) { Toggle(s.finger) }
             }
@@ -75,7 +76,7 @@ fun SettingsScreen(vm: Vm) {
                 SettingRow(I.Equalizer, stringResource(R.string.equalizer), stringResource(if (s.eqOn) R.string.on else R.string.off), onClick = { vm.open(Screen.Equalizer) })
                 SettingRow(I.SkipNext, stringResource(R.string.auto_next), sub = stringResource(R.string.auto_next_sub), onClick = { vm.prefs.update { it.copy(autoNext = !it.autoNext) } }) { Toggle(s.autoNext) }
                 SettingRow(I.SwapHoriz, stringResource(R.string.auto_source), sub = stringResource(R.string.auto_source_sub), onClick = { vm.prefs.update { it.copy(autoSource = !it.autoSource) } }) { Toggle(s.autoSource) }
-                SettingRow(I.RecordVoiceOver, stringResource(R.string.auto_dub), sub = stringResource(R.string.auto_dub_sub), onClick = { vm.prefs.update { it.copy(autoTrAudio = !it.autoTrAudio) } }) { Toggle(s.autoTrAudio) }
+                SettingRow(I.RecordVoiceOver, stringResource(R.string.track_langs), sub = stringResource(R.string.track_langs_sub), onClick = { vm.open(Screen.Languages) })
                 if (!tv) SettingRow(I.Audiotrack, stringResource(R.string.background_sound), sub = stringResource(R.string.background_sub), onClick = { vm.prefs.update { it.copy(background = !it.background) } }) { Toggle(s.background) }
                 SettingRow(I.Key, stringResource(R.string.net_subs), stringResource(if (vm.app.opensubs.ready) R.string.on else R.string.off), onClick = { vm.open(Screen.SubAccount) })
                 SettingRow(I.Memory, stringResource(R.string.hardware), sub = stringResource(R.string.hardware_sub), onClick = { vm.prefs.update { it.copy(hardware = !it.hardware) } }) { Toggle(s.hardware) }
@@ -123,6 +124,31 @@ fun SubStyleScreen(vm: Vm) {
                 SettingRow(I.FormatColorText, stringResource(R.string.sub_box), onClick = { vm.prefs.update { it.copy(subBox = !it.subBox) } }) { Toggle(s.subBox) }
                 SettingRow(I.TextFields, stringResource(R.string.charset), sets.first { it.first == s.subCharset }.second, stringResource(R.string.charset_sub), { pick = true })
             }
+        } }
+    }
+}
+
+/** Oynatıcının kendiliğinden seçeceği ses ve altyazı dilleri. */
+@Composable
+fun LanguagesScreen(vm: Vm) {
+    val s by vm.prefs.state.collectAsState(); var pick by remember { mutableIntStateOf(0) }; val app = vm.app.lang
+    val own = stringResource(R.string.lang_app, Langs.name(app, app)); val never = stringResource(R.string.lang_never); val none = stringResource(R.string.lang_none)
+    fun label(v: String, first: Boolean) = when (v) { "" -> if (first) Langs.name(app, app) else none; "-" -> never; else -> Langs.name(v, app) }
+    val all = remember(app) { Langs.offered.map { it to Langs.name(it, app) }.sortedWith(compareByDescending<Pair<String, String>> { it.first == app }.thenByDescending { it.first == "en" || it.first == "tr" }.thenBy(java.text.Collator.getInstance(java.util.Locale.forLanguageTag(app))) { it.second }) }
+    val titles = listOf(R.string.audio_lang1, R.string.audio_lang2, R.string.text_lang1, R.string.text_lang2); val now = listOf(s.audio1, s.audio2, s.text1, s.text2)
+    if (pick > 0) { val n = pick - 1; val first = n % 2 == 0
+        SheetBox({ pick = 0 }) { Text(stringResource(titles[n]), Modifier.padding(start = 12.dp, bottom = 8.dp), color = ak.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            (if (first) listOf("" to own, "-" to never) else listOf("" to none)).plus(all).forEach { (v, t) -> Pick(t, now[n] == v, { pick = 0; vm.prefs.update { when (n) { 0 -> it.copy(audio1 = v); 1 -> it.copy(audio2 = v); 2 -> it.copy(text1 = v); else -> it.copy(text2 = v) } } }, if (now[n] == v) Modifier.firstFocus() else Modifier) } }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(stringResource(R.string.track_langs), { vm.back() })
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) { item {
+            Text(stringResource(R.string.track_langs_help), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), color = ak.dim, fontSize = 15.sp, lineHeight = 21.sp)
+            listOf(R.string.audio_track to 0, R.string.subtitles to 2).forEach { (t, n) -> Set(stringResource(t)) {
+                val icon = if (n == 0) I.Audiotrack else I.Subtitles
+                SettingRow(icon, stringResource(R.string.lang_first), label(now[n], true), if (now[n] == "") stringResource(R.string.lang_same) else null, { pick = n + 1 }, modifier = if (n == 0) Modifier.firstFocus() else Modifier)
+                if (now[n] != "-") SettingRow(I.Translate, stringResource(R.string.lang_second), label(now[n + 1], false), stringResource(R.string.lang_second_sub), { pick = n + 2 })
+            } }
         } }
     }
 }

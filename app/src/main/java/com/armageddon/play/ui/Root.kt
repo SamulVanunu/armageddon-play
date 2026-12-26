@@ -87,6 +87,8 @@ fun Root(vm: Vm, onGrant: () -> Unit) {
             Screen.Search -> SearchScreen(vm)
             Screen.Settings -> SettingsScreen(vm)
             Screen.SubStyle -> SubStyleScreen(vm)
+            Screen.Languages -> LanguagesScreen(vm)
+            Screen.HomeLayout -> HomeLayoutScreen(vm)
             Screen.Equalizer -> EqualizerScreen(vm)
             Screen.LiveLists -> LiveListsScreen(vm)
             Screen.Addons -> AddonsScreen(vm)
@@ -155,7 +157,7 @@ fun NavBar(tabs: List<Tab>, tab: Tab, onTab: (Tab) -> Unit) {
 /** Ekran hangi bölüme ait; kilidi varsa önce şifre sorulur. */
 private fun guard(vm: Vm, c: Screen): Boolean? = when (c) {
     Screen.Main -> vm.film
-    Screen.Addons, is Screen.RepoPage, is Screen.Details, is Screen.Sources, is Screen.All, is Screen.Shelf, is Screen.CloudAll, is Screen.CloudPage, Screen.Find -> true
+    Screen.Addons, is Screen.RepoPage, is Screen.Details, is Screen.Sources, is Screen.All, is Screen.Shelf, is Screen.CloudAll, is Screen.CloudPage, Screen.Find, Screen.HomeLayout -> true
     Screen.LiveLists, Screen.Computers, Screen.Search, is Screen.Folder, is Screen.Browse, is Screen.Songs -> false
     Screen.Player -> vm.app.engine.item?.let { Watch.film(it.key) }?.takeIf { it }
     else -> null
@@ -174,6 +176,8 @@ fun TvFrame(vm: Vm, tabs: List<Tab>, content: @Composable () -> Unit) {
     val home = vm.screen == Screen.Main && (vm.tab == Tab.HOME || vm.tab == Tab.FHOME)
     var railFocus by remember { mutableStateOf(false) }
     var hasFocus by remember { mutableStateOf(false) }
+    // [hasFocus] her sayfa açılışında elle sıfırlanır; odağın gerçekte nerede olduğunu bu tutar.
+    var inBody by remember { mutableStateOf(false) }
     val body = remember { FocusRequester() }
     val sel = remember { FocusRequester() }
     // Ekran değişince kumanda içeriğin ilk öğesinden başlasın.
@@ -181,12 +185,12 @@ fun TvFrame(vm: Vm, tabs: List<Tab>, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         val back = LocalBack.current; val me = rememberMe(vm)
         if (home && !film && !back) TvMountains(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(158.dp))
-        Box(Modifier.fillMaxSize().padding(start = if (home) 201.dp else 84.dp).focusRequester(body).onFocusChanged { hasFocus = it.hasFocus }.focusGroup()) { content() }
+        Box(Modifier.fillMaxSize().padding(start = if (home) 201.dp else 84.dp).focusRequester(body).onFocusChanged { hasFocus = it.hasFocus; inBody = it.hasFocus }.focusGroup()) { content() }
         val open = home || railFocus
         val w by animateDpAsState(if (open) 201.dp else 84.dp, label = "menu")
         Column(
             Modifier.fillMaxHeight().width(w).then(if (home) Modifier else Modifier.background(if (railFocus) ak.card else if (back) ak.bg.copy(alpha = .45f) else ak.bg))
-                .focusProperties { onEnter = { runCatching { if (hasFocus) sel.requestFocus() else body.requestFocus() } } }.onFocusChanged { railFocus = it.hasFocus }.focusGroup()
+                .focusProperties { onEnter = { runCatching { if (inBody) sel.requestFocus() else body.requestFocus() } } }.onFocusChanged { railFocus = it.hasFocus }.focusGroup()
                 .verticalScroll(rememberScrollState()).padding(start = if (open) 34.dp else 28.dp, end = 10.dp, top = 22.dp, bottom = 16.dp),
         ) {
             Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -26,16 +26,18 @@ data class Item(
     val headers: Map<String, String> = emptyMap(),
     /** Film ya da dizinin dikey afişi. */
     val poster: String? = null,
+    /** Kaynağın yazdığına göre konuşma dili; dosyada yazmıyorsa buna bakılır. */
+    val speech: String? = null,
 ) {
     val online get() = url.startsWith("http://") || url.startsWith("https://") || url.startsWith("rtsp:") || url.startsWith("rtmp") || url.startsWith("udp:") || url.startsWith("rtp:")
 
-    fun toJson(): JSONObject = JSONObject().put("k", key).put("t", title).put("u", url).put("s", sub).put("l", live).put("a", audio).putOpt("i", art).putOpt("po", poster).putOpt("ua", ua).putOpt("r", referer)
+    fun toJson(): JSONObject = JSONObject().put("k", key).put("t", title).put("u", url).put("s", sub).put("l", live).put("a", audio).putOpt("i", art).putOpt("po", poster).putOpt("sp", speech).putOpt("ua", ua).putOpt("r", referer)
         .put("d", duration).putOpt("m", meta).put("g", group).apply { if (headers.isNotEmpty()) put("h", JSONObject(headers)) }.put("subs", JSONArray().apply { subs.forEach { put(JSONObject().put("n", it.name).put("u", it.url).putOpt("l", it.lang)) } })
 
     companion object {
         private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k).ifEmpty { null }
         fun of(o: JSONObject) = Item(o.getString("k"), o.getString("t"), o.getString("u"), o.optString("s"), o.optBoolean("l"), o.optBoolean("a"), o.str("i"), o.str("ua"), o.str("r"),
-            o.optJSONArray("subs").objects().map { Sub(it.optString("n"), it.getString("u"), it.str("l")) }, o.optLong("d"), o.str("m"), o.optString("g"), headers = o.optJSONObject("h")?.let { h -> h.keys().asSequence().associateWith { h.optString(it) } }.orEmpty(), poster = o.str("po"))
+            o.optJSONArray("subs").objects().map { Sub(it.optString("n"), it.getString("u"), it.str("l")) }, o.optLong("d"), o.str("m"), o.optString("g"), headers = o.optJSONObject("h")?.let { h -> h.keys().asSequence().associateWith { h.optString(it) } }.orEmpty(), poster = o.str("po"), speech = o.str("sp"))
     }
 }
 

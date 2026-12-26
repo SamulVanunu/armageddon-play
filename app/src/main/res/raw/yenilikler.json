@@ -1,5 +1,52 @@
 [
 {
+"v": "1.3.3",
+"tr": {
+"a": [
+"Ana sayfada büyük kapaklı katalog kartları: Yeni ve popüler, Platformlar, Türler. Kartlar eklediğin eklentilerden kendiliğinden oluşur",
+"Ayarlar’da “Ana sayfa düzeni”: sıraların yerini değiştir ya da gizle",
+"Ses ve altyazı için birinci ve ikinci dil seçimi (Ayarlar > Ses ve altyazı dili)",
+"Film ve dizi sayfasında “Benzerleri”; film bitince de öneri çıkar",
+"Dili yazmayan altyazının dili içindeki yazıdan tahmin edilir"
+],
+"c": [
+"Kaynaklar dile göre gruplandı: Türkçe dublaj ve sesli, Türkçe altyazılı, yabancı ya da dili yazmayan",
+"“Parça 1” yerine dil adı yazar; bilinmiyorsa “dili belirtilmemiş” der",
+"Altyazı listesinde seçtiğin dil en üstte durur",
+"Seçtiğin kaynak açılmazsa önce aynı dildeki başka kaynak denenir"
+],
+"f": [
+"Türkçe ses ve altyazı filmlerde kendiliğinden seçilmiyordu",
+"Film konuşması Türkçeyken altyazının boşuna açılması",
+"“Devam et” ile açılan filmde eklenti altyazılarının gelmemesi",
+"Kaynak değişince ya da film yeniden yüklenince eklenti altyazılarının kaybolması",
+"TV’de uygulama yeni açılınca sol tuşun menüye gitmemesi"
+]
+},
+"en": {
+"a": [
+"Large catalogue cards on the home page: New and popular, Platforms, Genres. They are built from your own add-ons",
+"“Home page layout” in Settings: move or hide the rows",
+"Pick a first and second language for audio and subtitles (Settings > Audio and subtitle language)",
+"“More like this” on film and series pages, and when a film ends",
+"The language of unlabelled subtitles is guessed from their text"
+],
+"c": [
+"Sources are grouped by language when Turkish is one of your languages",
+"Tracks show their language instead of “Track 1”, or say that it is not stated",
+"Your chosen language is at the top of the subtitle list",
+"If a source does not open, another one in the same language is tried first"
+],
+"f": [
+"Preferred audio and subtitles were not picked in films",
+"Subtitles turning on when the film is already in your language",
+"Add-on subtitles missing when a film was resumed",
+"Add-on subtitles lost after changing the source or reloading the film",
+"On TV, the left button not opening the menu right after start"
+]
+}
+},
+{
 "v": "1.3.2",
 "tr": {
 "a": [

@@ -44,14 +44,7 @@ private fun bare(type: String, id: String, name: String) = MetaInfo(type, id, na
 @Composable
 private fun rememberMeta(vm: Vm, type: String, id: String, name: String): MetaInfo? {
     val m by produceState<MetaInfo?>(null, type, id) {
-        val got = vm.meta(type, id)
-        // Türkçede: katalogdan tıklanan Türkçe ad, meta kaynağı İngilizce ad ("Back Streets") döndürse bile korunsun.
-        // Meta'nın adı Türkçeyse (tıklanan değilse) ona dokunma.
-        value = when {
-            got == null -> bare(type, id, name)
-            vm.app.lang == "tr" && name.isNotBlank() && !foldText(name).equals(foldText(got.name), true) && !(isTurkish(got.name) && !isTurkish(name)) -> got.copy(name = name)
-            else -> got
-        }
+        value = vm.meta(type, id)?.let { it.copy(name = shownName(it.name, name, vm.app.lang == "tr")) } ?: bare(type, id, name)
     }
     return m
 }
@@ -82,6 +75,7 @@ fun DetailsContent(vm: Vm, m: MetaInfo, s: Screen.Details) {
     val sources = { video: String -> vm.lastFocus["ep" + s.id] = video; vm.open(Screen.Sources(s.type, s.id, m.name, video)) }
     val card = Poster(s.type, s.id, m.name, m.poster, listOfNotNull(m.info.firstOrNull { it.take(4).all(Char::isDigit) }, m.info.lastOrNull { it.startsWith("IMDb") }?.removePrefix("IMDb ")).joinToString(" • "), false, if (m.episodes.isNotEmpty()) "series" else "movie")
     val saved = list.any { it.type == s.type && it.id == s.id }
+    val alike by produceState(emptyList<Poster>(), m) { value = vm.similar(m, s.type, s.id) }
     val state = vm.keep("list|ayrıntı|" + s.type + s.id) { androidx.compose.foundation.lazy.LazyListState() }
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 30.dp)) {
         item(key = "üst") {
@@ -129,6 +123,7 @@ fun DetailsContent(vm: Vm, m: MetaInfo, s: Screen.Details) {
                 }
             }
         }
+        if (alike.isNotEmpty()) item(key = "benzer") { Column(Modifier.padding(top = 14.dp)) { SectionTitle(stringResource(R.string.similar)); Posters(vm, alike, "benzer" + s.id) } }
     }
     StatusShade(state)
 }
@@ -162,8 +157,8 @@ fun SourcesContent(vm: Vm, m: MetaInfo, s: Screen.Sources, find: suspend ((Strea
     val extras by vm.app.extras.state.collectAsState(); val rules = remember(extras) { extras.flatMap { it.badges } }
     val f = vm.found(s.type, s.id, s.video)
     LaunchedEffect(f) { f.start(vm.work, find = find) }
-    var only by remember { mutableStateOf(Only.ALL) }
-    val all by produceState(emptyList<Pair<Pickable, List<Badge>>>(), f.streams, rules) { val l = f.streams; value = withContext(Dispatchers.Default) { ranked(l).map { it to badges(it.stream, rules) } } }
+    var only by remember { mutableStateOf(Only.ALL) }; val voices = remember { vm.app.lang == "tr" || "tr" in vm.prefs.value.run { speech(vm.app.lang) + reading(vm.app.lang) } }
+    val all by produceState(emptyList<Pair<Pickable, List<Badge>>>(), f.streams, rules) { val l = f.streams; value = withContext(Dispatchers.Default) { (if (voices) ranked(l).sortedBy { it.voice } else ranked(l)).map { it to badges(it.stream, rules) } } }
     fun fits(o: Only, x: Pickable) = when (o) { Only.ALL -> true; Only.UHD -> x.marks.quality >= 2160; Only.FHD -> x.marks.quality == 1080; Only.TR -> x.marks.trAudio }
     val list = all.filter { fits(only, it.first) }.ifEmpty { all }
     val ep = m.episodes.firstOrNull { it.id == s.video }
@@ -172,7 +167,7 @@ fun SourcesContent(vm: Vm, m: MetaInfo, s: Screen.Sources, find: suspend ((Strea
         else {
             val i = filmItem(m, s.type, s.id, s.video, st)
             vm.now = Now(s.type, s.id, s.video, m, f).also { it.tried += st.url }
-            vm.lastFocus["kaynak"] = st.url; vm.play(listOf(i), 0); vm.findSubs(i, s.type, s.video)
+            vm.lastFocus["kaynak"] = st.url; vm.play(listOf(i), 0)
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -192,7 +187,10 @@ fun SourcesContent(vm: Vm, m: MetaInfo, s: Screen.Sources, find: suspend ((Strea
                 val chips = Only.entries.filter { o -> o == Only.ALL || all.any { fits(o, it.first) } }
                 if (chips.size > 1 && all.size > 1) LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 16.dp, end = sideEnd)) { items(chips) { o -> Chip(stringResource(o.label), only == o, { only = o }) } }
             }
+            // Hepsi aynı gruptaysa başlık yazmaya gerek yoktur.
+            val heads = voices && list.distinctBy { it.first.voice }.size > 1
             itemsIndexed(list, key = { _, x -> x.first.stream.url }) { i, (x, b) ->
+                if (heads && (i == 0 || list[i - 1].first.voice != x.voice)) Text(stringResource(x.voice.label), Modifier.padding(start = 20.dp, end = sideEnd, top = if (i == 0) 4.dp else 18.dp, bottom = 6.dp).semantics { heading() }, color = ak.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 val start = vm.keep("ilk kaynak|" + s.type + s.id + s.video) { arrayOf(x.stream.url) }[0]
                 val last = vm.lastFocus["kaynak"]?.takeIf { u -> all.any { it.first.stream.url == u } } ?: start
                 SourceCard(vm, x, b, i == 0 && !x.stream.external, if (x.stream.url == last) Modifier.firstFocus() else Modifier, { vm.vlc(filmItem(m, s.type, s.id, s.video, x.stream)) }) { play(x.stream) }

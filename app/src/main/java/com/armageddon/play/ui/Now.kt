@@ -33,7 +33,7 @@ class Now(val type: String, val id: String, val video: String, val meta: MetaInf
 fun epName(e: Episode) = "S%02d E%02d".format(java.util.Locale.ROOT, e.season, e.no)
 fun filmItem(m: MetaInfo, type: String, id: String, video: String, st: Stream): Item {
     val ep = m.episodes.firstOrNull { it.id == video }
-    return Item(watchKey(m, ep, video), if (ep != null) m.name + " • " + epName(ep) else m.name, st.url, ep?.title ?: m.info.firstOrNull().orEmpty(), live = m.type == "tv" || m.live, group = if (m.live) m.info.firstOrNull().orEmpty() else "", headers = st.headers, art = ep?.thumb ?: m.background ?: m.poster, ua = st.ua, referer = st.referer, subs = st.subs, meta = Meta.of(type, id, video), poster = m.poster)
+    return Item(watchKey(m, ep, video), if (ep != null) m.name + " • " + epName(ep) else m.name, st.url, ep?.title ?: m.info.firstOrNull().orEmpty(), live = m.type == "tv" || m.live, group = if (m.live) m.info.firstOrNull().orEmpty() else "", headers = st.headers, art = ep?.thumb ?: m.background ?: m.poster, ua = st.ua, referer = st.referer, subs = st.subs, meta = Meta.of(type, id, video), poster = m.poster, speech = if (Marks.of(st).trAudio) "tr" else null)
 }
 /** Sonraki bölümde şimdikine en çok benzeyen kaynak: aynı eklenti, aynı görüntü ve ses. */
 fun alike(now: Stream?, l: List<Stream>): Stream? {
@@ -62,8 +62,10 @@ fun Vm.nextSource(i: Item): Boolean {
         n.tried += i.url
         if (n.tried.size > 6) { app.engine.giveUp(); return@launch }
         search(n)
+        // Türkçe dublaj seçildiyse yerine önce başka bir dublaj denenir.
+        val voice = n.found.streams.firstOrNull { it.url == i.url }?.let { Pickable(it, Marks.of(it)).voice }
         var s: Stream? = null
-        for (k in 0 until 120) { s = ranked(n.found.streams).firstOrNull { !it.stream.external && it.stream.url !in n.tried }?.stream; if (app.engine.item !== i || (s != null && (k > 8 || !n.found.busy)) || !n.found.busy) break; delay(250) }
+        for (k in 0 until 120) { s = ranked(n.found.streams).filter { !it.stream.external && it.stream.url !in n.tried }.let { l -> l.firstOrNull { it.voice == voice } ?: l.firstOrNull() }?.stream; if (app.engine.item !== i || (s != null && (k > 8 || !n.found.busy)) || !n.found.busy) break; delay(250) }
         if (app.engine.item !== i) return@launch
         if (s == null) { app.engine.giveUp(); return@launch }
         app.say(R.string.trying_next); n.tried += s.url; app.engine.swap(filmItem(n.meta, n.type, n.id, n.video, s))

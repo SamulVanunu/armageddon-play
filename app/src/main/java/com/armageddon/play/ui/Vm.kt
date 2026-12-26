@@ -42,6 +42,10 @@ sealed interface Screen {
     data object Receive : Screen
     data object Remote : Screen
     data object Guide : Screen
+    /** Tercih edilen ses ve altyazı dilleri. */
+    data object Languages : Screen
+    /** Film ana sayfasındaki sıralar. */
+    data object HomeLayout : Screen
     data object Privacy : Screen
     data object Licenses : Screen
     /** Kim izliyor? */
@@ -221,6 +225,7 @@ class Vm(a: Application) : AndroidViewModel(a) {
         app.music.pause()
         app.engine.open(list.filter { !it.audio }, list.filter { !it.audio }.indexOf(i), from)
         open(Screen.Player); follow(i)
+        if (!i.live) Meta.parse(i.meta)?.let { (t, _, v) -> findSubs(i, t, v) }
     }
     /** Aynı klasördeki videolar sıraya girer; bölümler birbirini izler. */
     fun playClip(c: Clip) { val l = clips.orEmpty().filter { it.folderPath == c.folderPath }.sortedWith { a, b -> natural(a.title, b.title) }.ifEmpty { listOf(c) }; play(l.map { it.item() }, l.indexOfFirst { it.id == c.id }.coerceAtLeast(0)) }
@@ -229,8 +234,9 @@ class Vm(a: Application) : AndroidViewModel(a) {
 
     /** Eklentilerin altyazıları film açıldıktan sonra listeye gelir. */
     fun findSubs(i: Item, type: String, id: String) = viewModelScope.launch {
+        if (app.engine.item?.key == i.key) app.engine.awaitSubs()
         val l = withContext(Dispatchers.IO) { AddonApi.subtitles(app.addons.state.value, type, id) }
-        if (app.engine.item?.key == i.key) app.engine.extraSubs = l
+        if (app.engine.item?.key == i.key) app.engine.offerSubs(l)
     }
 
     fun openUri(u: Uri, mime: String?) {

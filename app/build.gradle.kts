@@ -20,8 +20,8 @@ android {
         applicationId = "com.armageddon.play"
         minSdk = 24
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.3.2"
+        versionCode = 7
+        versionName = "1.3.3"
         // Güncelleme denemesi için -PguncellemeAdresi ve -PdenemeSurumu verilebilir; yayınlanan sürümde ikisi de kullanılmaz.
         buildConfigField("String", "UPDATE_URL", "\"" + ((findProperty("guncellemeAdresi") as String?) ?: "https://api.github.com/repos/SamulVanunu/armageddon-play/releases/latest") + "\"")
         (findProperty("denemeSurumu") as String?)?.let { versionCode = 99; versionName = it }

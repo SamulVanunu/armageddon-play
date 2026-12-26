@@ -70,7 +70,7 @@ fun ColumnScope.SourcePanel(vm: Vm, onClose: () -> Unit) {
     val n = vm.now; if (n == null) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(14.dp)); return }
     LaunchedEffect(n) { vm.search(n) }
     if (n.found.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp))
-    val l = remember(n.found.streams) { ranked(n.found.streams).filter { !it.stream.external } }; val at = vm.app.engine.item?.url
+    val l = remember(n.found.streams) { ranked(n.found.streams).filter { !it.stream.external }.let { x -> if (vm.app.lang == "tr") x.sortedBy { it.voice } else x } }; val at = vm.app.engine.item?.url
     if (l.isEmpty() && !n.found.busy) Text(stringResource(R.string.no_sources), Modifier.padding(14.dp), color = ak.dim, fontSize = 15.sp, lineHeight = 21.sp)
     l.forEachIndexed { k, x -> val m = x.marks
         Pick(x.stream.name.replace('\n', ' '), x.stream.url == at, { if (x.stream.url != at) vm.pickSource(x.stream); onClose() }, if (x.stream.url == at || (k == 0 && l.none { it.stream.url == at })) Modifier.firstFocus() else Modifier,
@@ -106,4 +106,16 @@ fun capture(vm: Vm, a: android.app.Activity?) {
             f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 94, it) }; android.media.MediaScannerConnection.scanFile(vm.app, arrayOf(f.path), null, null)
         }
     }) { vm.app.say(R.string.shot_saved) } }, Handler(Looper.getMainLooper())) }.onFailure { vm.app.say(R.string.shot_failed) }
+}
+
+/** Film bitince: aynı türden birkaç yapım. */
+@Composable
+fun NextIdeas(vm: Vm) {
+    val n = vm.now ?: return; val tv = LocalTv.current; val conf = androidx.compose.ui.platform.LocalConfiguration.current
+    if (n.next != null) return
+    val l by produceState(emptyList<Poster>(), n) { value = vm.similar(n.meta, n.type, n.id) }
+    if (l.isEmpty()) return
+    val room = conf.screenHeightDp - 150; val w = minOf(if (tv) 112 else 104, ((room - 64) * 2 / 3).coerceAtLeast(60)); val fit = ((conf.screenWidthDp - 60) / (w + 14)).coerceIn(2, 5)
+    Text(stringResource(R.string.watch_this_too), Modifier.padding(top = 18.dp, bottom = 10.dp), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { l.take(fit).forEach { p -> PosterCard(p.name, p.info, p.poster, false, { vm.back(); vm.open(p) }, w.dp) } }
 }
